@@ -522,7 +522,18 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend.filter-title { padding: 0; }
 button:disabled { cursor: default; opacity: .55; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.nav-button, .like-button { padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.nav-button,
+.like-button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.like-button {
+    font: inherit;
+}
 .liked, .like-button.liked .feed-heart { color: var(--accent); }
 .like-button:disabled { opacity: 1; }
 .delete-button { width: calc(100% - 12px); margin: 10px 6px 4px; padding: 8px; border: 1px solid #ae6673; border-radius: 10px; background: transparent; color: #ffc3cc; cursor: pointer; font-size: 12px; }
