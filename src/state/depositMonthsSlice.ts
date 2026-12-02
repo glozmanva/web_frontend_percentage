@@ -25,6 +25,18 @@ const initialState: DepositMonthsState = {
 const mockMonths: DepositMonth[] = mockDepositMonths.map(month => ({
   ...month, status: 'published', created_at: '2026-01-01T00:00:00Z', is_creator: 0, is_liked: 0,
 }))
+const mockOnly = import.meta.env.MODE === 'pages'
+const allowMockFallback = import.meta.env.MODE !== 'lan'
+
+function mockList(min: number, max: number) {
+  return mockMonths.filter(month => month.days_count != null && month.days_count >= min && month.days_count <= max)
+}
+
+function mockFeed({ id, next }: { id?: number; next?: boolean }) {
+  if (id === undefined) return mockMonths[0]
+  if (next) return mockMonths.find(month => month.id > id) || mockMonths[0]
+  return mockMonths.find(month => month.id === id)
+}
 interface ThunkConfig { state: RootState; dispatch: AppDispatch; rejectValue: string }
 
 function requestParams(state: RootState, signal: AbortSignal) {
@@ -47,14 +59,15 @@ export const getDepositMonths = createAsyncThunk<{ items: DepositMonth[]; source
   'depositMonths/getDepositMonths', async (_, { getState, signal, rejectWithValue, dispatch }) => {
     const state = getState()
     const { min, max } = state.filters.applied
+    if (mockOnly) return { items: mockList(min, max), source: 'mock' }
     try {
       const response = await depositMonthApi.depositMonths.getDepositMonths(
         { min_days_count: min, max_days_count: max }, requestParams(state, signal),
       )
       return { items: response.data, source: 'api' }
     } catch (error) {
-      if (state.auth.isAuthenticated === 0 && serviceUnavailable(error)) {
-        return { items: mockMonths.filter(month => month.days_count != null && month.days_count >= min && month.days_count <= max), source: 'mock' }
+      if (allowMockFallback && state.auth.isAuthenticated === 0 && serviceUnavailable(error)) {
+        return { items: mockList(min, max), source: 'mock' }
       }
       return rejectWithValue(requestFailed(error, dispatch))
     }
@@ -64,16 +77,16 @@ export const getDepositMonths = createAsyncThunk<{ items: DepositMonth[]; source
 export const getDepositMonthFeed = createAsyncThunk<{ item: DepositMonth; source: Source }, { id?: number; next?: boolean }, ThunkConfig>(
   'depositMonths/getDepositMonthFeed', async (query, { getState, signal, rejectWithValue, dispatch }) => {
     const state = getState()
+    if (mockOnly) {
+      const item = mockFeed(query)
+      return item ? { item, source: 'mock' } : rejectWithValue('Месяц не найден в демонстрационной коллекции.')
+    }
     try {
       const response = await depositMonthApi.depositMonths.getDepositMonthFeed(query, requestParams(state, signal))
       return { item: response.data, source: 'api' }
     } catch (error) {
-      if (state.auth.isAuthenticated === 0 && serviceUnavailable(error)) {
-        const index = query.id === undefined ? 0 : mockMonths.findIndex(month => month.id === query.id)
-        // Match the server: next finds the next published ID, including across gaps.
-        const item = query.next && query.id !== undefined
-          ? mockMonths.find(month => month.id > query.id!) || mockMonths[0]
-          : mockMonths[index]
+      if (allowMockFallback && state.auth.isAuthenticated === 0 && serviceUnavailable(error)) {
+        const item = mockFeed(query)
         if (item) return { item, source: 'mock' }
         return rejectWithValue('Месяц не найден в демонстрационной коллекции.')
       }

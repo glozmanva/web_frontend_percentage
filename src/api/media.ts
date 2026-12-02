@@ -1,5 +1,10 @@
+export function staticMedia(path: string): string {
+  return import.meta.env.BASE_URL + path.slice(1)
+}
+
 export function mediaUrl(value: string | null | undefined): string | undefined {
   if (!value) return undefined
+  if (value.startsWith('/media/')) return staticMedia(value)
   if (value.startsWith('/')) return value
   try {
     const url = new URL(value)

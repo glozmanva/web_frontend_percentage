@@ -7,6 +7,12 @@ import './deposit_month.css'
 
 createRoot(document.getElementById('root')!).render(
   <Provider store={store}>
-    <BrowserRouter><App /></BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}><App /></BrowserRouter>
   </Provider>,
 )
+
+if (import.meta.env.MODE === 'pages' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(error => {
+    console.error('Не удалось зарегистрировать service worker:', error)
+  })
+}

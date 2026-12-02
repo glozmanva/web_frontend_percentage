@@ -4,13 +4,17 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import axios from 'axios'
 import { authHttp, errorMessage } from './api'
 import { accessToken, clearTokens, saveTokens, type TokenPair } from './api/tokens'
-import { mediaUrl } from './api/media'
+import { mediaUrl, staticMedia } from './api/media'
 import type { DtoDepositMonthResponse } from './api/generated/Api'
 import { authActions } from './state/authSlice'
 import { filterActions } from './state/filtersSlice'
 import { clearMutationError, createDepositMonthDraft, deleteDepositMonth, getDepositMonthDraft, getDepositMonthFeed, getDepositMonths, publishDepositMonthDraft, setDepositMonthLike, type DepositMonth } from './state/depositMonthsSlice'
 import { useAppDispatch, useAppSelector } from './state/hooks'
 import { selectBusy } from './state/store'
+
+const mockOnly = import.meta.env.MODE === 'pages'
+const defaultImage = staticMedia('/media/default.jpg')
+const defaultVideo = staticMedia('/media/default.mp4')
 
 function fallback(element: HTMLImageElement | HTMLVideoElement, path: string) {
   if (element.getAttribute('src') !== path) element.src = path
@@ -40,7 +44,7 @@ function ErrorNotice({ message, retry }: { message: string | null; retry?: () =>
   if (!message) return null
   return <div className="notice error-notice" role="alert"><p>{message}</p>{retry && <button type="button" className="text-button" onClick={retry}>Повторить</button>}</div>
 }
-function MockNotice() { return <p className="notice mock-notice" role="status">Сервис недоступен. Показаны демонстрационные месяцы.</p> }
+function MockNotice() { return <p className="notice mock-notice" role="status">{mockOnly ? 'Демонстрационные данные' : 'Сервис недоступен. Показаны демонстрационные месяцы.'}</p> }
 
 function LegacyFeedRedirect() {
   const [params] = useSearchParams()
@@ -85,7 +89,7 @@ function Feed() {
   }
   return <main className="feed">
     <video key={month.id} className="feed-video" autoPlay muted loop playsInline preload="metadata"
-      src={mediaUrl(month.video_url) || '/media/default.mp4'} onError={event => fallback(event.currentTarget, '/media/default.mp4')} />
+      src={mediaUrl(month.video_url) || defaultVideo} onError={event => fallback(event.currentTarget, defaultVideo)} />
     <div className="feed-overlay" />
     {feed.source === 'mock' && <div className="feed-notice"><MockNotice /></div>}
     <section className="feed-info"><h1 className="feed-month-title">{month.name}</h1><Description key={month.id} text={month.description} /></section>
@@ -134,7 +138,7 @@ function DepositMonthCard({ month }: { month: DepositMonth }) {
   const busy = useAppSelector(selectBusy)
   return <article className="deposit-month-card">
     <Link className="deposit-month-card-link" to={'/deposit_month?deposit_month_id=' + month.id}>
-      <img className="deposit-month-card-image" src={mediaUrl(month.image_url) || '/media/default.jpg'} alt={month.name} onError={event => fallback(event.currentTarget, '/media/default.jpg')} />
+      <img className="deposit-month-card-image" src={mediaUrl(month.image_url) || defaultImage} alt={month.name} onError={event => fallback(event.currentTarget, defaultImage)} />
       <div className="deposit-month-card-info">
         <div className="deposit-month-card-main-row">
           <div className="deposit-month-card-text"><span className="deposit-month-card-number">{month.month_number ?? '—'}</span><h2>{month.name}</h2></div>
@@ -142,6 +146,7 @@ function DepositMonthCard({ month }: { month: DepositMonth }) {
         </div>
         <span className="deposit-month-card-days">{month.days_count ?? '—'} {dayLabel(month.days_count)}</span>
       </div>
+      <span className="card-details">Подробнее</span>
     </Link>
     {authenticated && month.is_creator === 1 && <button type="button" className="delete-button" disabled={busy} aria-label={'Удалить ' + month.name} onClick={() => { void dispatch(deleteDepositMonth(month.id)) }}>Удалить</button>}
   </article>
@@ -251,8 +256,8 @@ function PublishDraftForm({ draft }: { draft: DtoDepositMonthResponse }) {
   }
   return <Form onSubmit={event => { void submit(event) }} className="editor-form">
     <p className="page-intro">Шаг 2 из 2. Заполните сведения и опубликуйте месяц.</p>
-    <img className="media-preview" src={mediaUrl(draft.image_url) || '/media/default.jpg'} alt="Изображение черновика" onError={event => fallback(event.currentTarget, '/media/default.jpg')} />
-    <video className="media-preview" src={mediaUrl(draft.video_url) || '/media/default.mp4'} controls muted playsInline preload="metadata" onError={event => fallback(event.currentTarget, '/media/default.mp4')} />
+    <img className="media-preview" src={mediaUrl(draft.image_url) || defaultImage} alt="Изображение черновика" onError={event => fallback(event.currentTarget, defaultImage)} />
+    <video className="media-preview" src={mediaUrl(draft.video_url) || defaultVideo} controls muted playsInline preload="metadata" onError={event => fallback(event.currentTarget, defaultVideo)} />
     <fieldset disabled={busy}>
       <label>Название месяца<input name="name" value={name} onChange={event => setName(event.target.value)} maxLength={50} pattern=".*\S.*" required /></label>
       <label>Описание<textarea name="description" value={description} onChange={event => setDescription(event.target.value)} maxLength={1000} rows={4} required /></label>
@@ -307,20 +312,20 @@ export default function App() {
     <div className="app-content" ref={content}>
       {(authError || mutationError) && <div className="global-notice" role="alert"><span>{authError || mutationError}</span><button type="button" aria-label="Закрыть сообщение" onClick={() => { dispatch(authActions.clearAuthError()); dispatch(clearMutationError()) }}>×</button></div>}
       <Routes>
-        <Route path="/" element={<LegacyFeedRedirect />} />
+        <Route path="/" element={mockOnly ? <Navigate replace to="/deposit_month/list" /> : <LegacyFeedRedirect />} />
         <Route path="/deposit_month" element={<Feed />} />
         <Route path="/deposit_month/list" element={<Tiles />} />
-        <Route path="/deposit_month/draft" element={<RequireUser><AddPage /></RequireUser>} />
-        <Route path="/login" element={<AuthPage />} />
+        <Route path="/deposit_month/draft" element={mockOnly ? <Navigate replace to="/deposit_month/list" /> : <RequireUser><AddPage /></RequireUser>} />
+        <Route path="/login" element={mockOnly ? <Navigate replace to="/deposit_month/list" /> : <AuthPage />} />
         <Route path="/months" element={<Navigate replace to="/deposit_month/list" />} />
         <Route path="/months/:id" element={<LegacyDetailsRedirect />} />
         <Route path="*" element={<Navigate replace to="/deposit_month/list" />} />
       </Routes>
       <Nav as="nav" className="bottom-nav" aria-label="Основная навигация">
         <NavLink end to="/deposit_month" className="nav-item"><span className="nav-icon">⌂</span>Лента</NavLink>
-        {isAuthenticated === 1 ? <NavLink to="/deposit_month/draft" className="nav-item"><span className="nav-icon">＋</span>Добавление</NavLink> : <span className="nav-item" aria-disabled="true"><span className="nav-icon">＋</span>Добавление</span>}
+        {!mockOnly && (isAuthenticated === 1 ? <NavLink to="/deposit_month/draft" className="nav-item"><span className="nav-icon">＋</span>Добавление</NavLink> : <span className="nav-item" aria-disabled="true"><span className="nav-icon">＋</span>Добавление</span>)}
         <NavLink to="/deposit_month/list" className="nav-item"><span className="nav-icon">▦</span>Плитка</NavLink>
-        {isAuthenticated === 1 ? <button type="button" className="nav-item nav-button" disabled={busy} title={user?.email} onClick={() => { void logout() }}><span className="nav-icon">⇤</span>Выход</button> : <NavLink to="/login" className="nav-item"><span className="nav-icon">⇥</span>Вход</NavLink>}
+        {!mockOnly && (isAuthenticated === 1 ? <button type="button" className="nav-item nav-button" disabled={busy} title={user?.email} onClick={() => { void logout() }}><span className="nav-icon">⇤</span>Выход</button> : <NavLink to="/login" className="nav-item"><span className="nav-icon">⇥</span>Вход</NavLink>)}
       </Nav>
     </div>
     {busy && <div className="busy-overlay" role="status" aria-live="polite"><span className="loading-spinner" /><span>Загрузка…</span></div>}
