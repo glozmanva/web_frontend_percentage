@@ -10,6 +10,16 @@
  * ---------------------------------------------------------------
  */
 
+export interface DtoDepositMonthPageResponse {
+  data: DtoDepositMonthWithLikesResponse[];
+  /** @example 10 */
+  limit: number;
+  /** @example 1 */
+  page: number;
+  /** @example 2638 */
+  total: number;
+}
+
 export interface DtoDepositMonthWithLikesResponse {
   /**
    * @format date-time
@@ -330,10 +340,24 @@ export class Api<
          * @default 31
          */
         max_days_count?: number;
+        /**
+         * Номер страницы
+         * @min 1
+         * @max 2147483647
+         * @default 1
+         */
+        page?: number;
+        /**
+         * Карточек на странице
+         * @min 1
+         * @max 100
+         * @default 10
+         */
+        limit?: number;
       },
       params: RequestParams = {},
     ) =>
-      this.request<DtoDepositMonthWithLikesResponse[], DtoErrorResponse>({
+      this.request<DtoDepositMonthPageResponse, DtoErrorResponse>({
         path: `/deposit-months`,
         method: "GET",
         query: query,
@@ -419,7 +443,7 @@ export class Api<
       }),
 
     /**
-     * @description Без id возвращается первая опубликованная запись. С id и next=false возвращается указанная запись, с next=true — следующая с переходом к первой после последней.
+     * @description С feed_session Redis хранит случайную последовательность до 100 карточек. Без id возвращается первая карточка сессии, с next=true — следующая, с обновлением набора после последней. Прямой запрос по id возвращает указанную карточку. Без feed_session применяется порядок по ID.
      *
      * @tags deposit-months
      * @name GetDepositMonthFeed
@@ -439,6 +463,11 @@ export class Api<
          * @default false
          */
         next?: boolean;
+        /**
+         * UUID сессии ленты гостя или вошедшего пользователя
+         * @format uuid
+         */
+        feed_session?: string;
       },
       params: RequestParams = {},
     ) =>

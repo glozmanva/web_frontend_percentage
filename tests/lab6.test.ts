@@ -4,7 +4,7 @@ import { depositMonthApi } from '../src/api'
 import { mediaUrl } from '../src/api/media'
 import { authActions } from '../src/state/authSlice'
 import { filterActions } from '../src/state/filtersSlice'
-import { createDepositMonthDraft, deleteDepositMonth, getDepositMonthDraft, getDepositMonthFeed, getDepositMonths, setDepositMonthLike } from '../src/state/depositMonthsSlice'
+import { createDepositMonthDraft, deleteDepositMonth, getDepositMonthDraft, getDepositMonthFeed, getDepositMonths, setDepositMonthLike, setDepositMonthPage } from '../src/state/depositMonthsSlice'
 import { makeStore, selectBusy } from '../src/state/store'
 import type { DtoDepositMonthWithLikesResponse } from '../src/api/generated/Api'
 
@@ -52,17 +52,30 @@ describe('ЛР6: Redux и сгенерированный Axios-клиент', ()
   it('после F5 начинает с гостя и не прикладывает сохранённый JWT; фильтр попадает в query', async () => {
     const store = makeStore()
     let seen: InternalAxiosRequestConfig | undefined
-    depositMonthApi.instance.defaults.adapter = async config => { seen = config; return response(config, []) }
+    depositMonthApi.instance.defaults.adapter = async config => { seen = config; return response(config, { data: [], total: 0, page: 1, limit: 10 }) }
     store.dispatch(filterActions.selectDays({ min: 28, max: 30 }))
     store.dispatch(filterActions.applyDays())
     await store.dispatch(getDepositMonths()).unwrap()
     expect(store.getState().auth.isAuthenticated).toBe(0)
     expect(localStorage.getItem('access_token')).toBe('saved-access')
     expect(seen?.headers.get('Authorization')).toBeUndefined()
-    expect(seen?.params).toEqual({ min_days_count: 28, max_days_count: 30 })
+    expect(seen?.params).toEqual({ min_days_count: 28, max_days_count: 30, page: 1, limit: 10 })
     expect(seen?.baseURL).toBe('/api')
     expect(seen?.url).toBe('/deposit-months')
     expect(store.getState().depositMonths.list.source).toBe('api')
+  })
+
+  it('передаёт номер страницы, сохраняет total и сбрасывает страницу при применении фильтра', async () => {
+    const store = makeStore()
+    depositMonthApi.instance.defaults.adapter = async config => {
+      expect(config.params).toMatchObject({ page: 2, limit: 10 })
+      return response(config, { data: [month], total: 11, page: 2, limit: 10 })
+    }
+    store.dispatch(setDepositMonthPage(2))
+    await store.dispatch(getDepositMonths()).unwrap()
+    expect(store.getState().depositMonths.list).toMatchObject({ page: 2, total: 11, items: [month] })
+    store.dispatch(filterActions.applyDays())
+    expect(store.getState().depositMonths.list.page).toBe(1)
   })
 
   it('использует отфильтрованный mock только при сетевом сбое у гостя', async () => {
@@ -135,7 +148,7 @@ describe('ЛР6: Redux и сгенерированный Axios-клиент', ()
       expect(config.headers.get('Authorization')).toBe('Bearer saved-access')
       if (config.method === 'delete') return response(config, { id: month.id, status: 'deleted' })
       if (config.url?.endsWith('/like')) return response(config, { id: month.id, liked: 1, likeCount: 3 })
-      return response(config, config.url?.endsWith('/feed') ? month : [month])
+      return response(config, config.url?.endsWith('/feed') ? month : { data: [month], total: 1, page: 1, limit: 10 })
     }
     await store.dispatch(getDepositMonths()).unwrap(); await store.dispatch(getDepositMonthFeed({ id: month.id })).unwrap()
     await store.dispatch(setDepositMonthLike({ id: month.id, liked: 1 })).unwrap()
@@ -150,7 +163,9 @@ describe('ЛР6: Redux и сгенерированный Axios-клиент', ()
     const store = makeStore(); store.dispatch(authActions.loggedIn(user))
     store.dispatch(filterActions.selectDays({ min: 30, max: 30 })); store.dispatch(filterActions.applyDays())
     let finish!: () => void
-    depositMonthApi.instance.defaults.adapter = config => new Promise(resolve => { finish = () => resolve(response(config, [month])) })
+    depositMonthApi.instance.defaults.adapter = config => new Promise(resolve => {
+      finish = () => resolve(response(config, { data: [month], total: 1, page: 1, limit: 10 }))
+    })
     const request = store.dispatch(getDepositMonths())
     expect(selectBusy(store.getState())).toBe(true)
     store.dispatch(authActions.loggedOut(undefined))

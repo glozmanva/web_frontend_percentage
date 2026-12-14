@@ -1,24 +1,26 @@
-import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
+import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import axios from 'axios'
 import { depositMonthApi, errorMessage, serviceUnavailable } from '../api'
 import { accessToken, clearTokens, expiredAccessToken, SessionExpiredError } from '../api/tokens'
 import type { DtoDepositMonthResponse, DtoDepositMonthWithLikesResponse, DtoLikeResponse, DtoPublishDepositMonthRequest } from '../api/generated/Api'
 import { mockDepositMonths } from '../data/deposit_months'
 import { authActions, type RequestStatus } from './authSlice'
+import { filterActions } from './filtersSlice'
 import type { RootState, AppDispatch } from './store'
 
 export type DepositMonth = DtoDepositMonthWithLikesResponse
 type Source = 'api' | 'mock'
 interface LoadingState { status: RequestStatus; error: string | null; requestId?: string }
 export interface DepositMonthsState {
-  list: LoadingState & { items: DepositMonth[]; source: Source | null }
+  list: LoadingState & { items: DepositMonth[]; source: Source | null; page: number; total: number; revision: number }
   feed: LoadingState & { item: DepositMonth | null; source: Source | null }
   draft: LoadingState & { value: DtoDepositMonthResponse | null }
   mutation: LoadingState
 }
 const loading: LoadingState = { status: 'idle', error: null }
+export const depositMonthPageSize = 10
 const initialState: DepositMonthsState = {
-  list: { ...loading, items: [], source: null },
+  list: { ...loading, items: [], source: null, page: 1, total: 0, revision: 0 },
   feed: { ...loading, item: null, source: null },
   draft: { ...loading, value: null }, mutation: { ...loading },
 }
@@ -28,8 +30,10 @@ const mockMonths: DepositMonth[] = mockDepositMonths.map(month => ({
 const mockOnly = import.meta.env.MODE === 'pages'
 const allowMockFallback = import.meta.env.MODE !== 'lan'
 
-function mockList(min: number, max: number) {
-  return mockMonths.filter(month => month.days_count != null && month.days_count >= min && month.days_count <= max)
+function mockList(min: number, max: number, page: number) {
+  const cards = mockMonths.filter(month => month.days_count != null && month.days_count >= min && month.days_count <= max)
+  const offset = (page - 1) * depositMonthPageSize
+  return { items: cards.slice(offset, offset + depositMonthPageSize), total: cards.length, source: 'mock' as const }
 }
 
 function mockFeed({ id, next }: { id?: number; next?: boolean }) {
@@ -55,24 +59,44 @@ function requestFailed(error: unknown, dispatch: AppDispatch): string {
   return errorMessage(error)
 }
 
-export const getDepositMonths = createAsyncThunk<{ items: DepositMonth[]; source: Source }, void, ThunkConfig>(
+export const getDepositMonths = createAsyncThunk<{ items: DepositMonth[]; total: number; source: Source }, void, ThunkConfig>(
   'depositMonths/getDepositMonths', async (_, { getState, signal, rejectWithValue, dispatch }) => {
     const state = getState()
     const { min, max } = state.filters.applied
-    if (mockOnly) return { items: mockList(min, max), source: 'mock' }
+    const { page } = state.depositMonths.list
+    if (mockOnly) return mockList(min, max, page)
     try {
       const response = await depositMonthApi.depositMonths.getDepositMonths(
-        { min_days_count: min, max_days_count: max }, requestParams(state, signal),
+        { min_days_count: min, max_days_count: max, page, limit: depositMonthPageSize }, requestParams(state, signal),
       )
-      return { items: response.data, source: 'api' }
+      return { items: response.data.data, total: response.data.total, source: 'api' }
     } catch (error) {
       if (allowMockFallback && state.auth.isAuthenticated === 0 && serviceUnavailable(error)) {
-        return { items: mockList(min, max), source: 'mock' }
+        return mockList(min, max, page)
       }
       return rejectWithValue(requestFailed(error, dispatch))
     }
   },
 )
+
+let activeFeedSession: string | undefined
+function feedSession() {
+  if (!activeFeedSession) {
+    const key = 'deposit_month_feed_session'
+    activeFeedSession = globalThis.sessionStorage?.getItem(key) || crypto.randomUUID()
+    globalThis.sessionStorage?.setItem(key, activeFeedSession)
+  }
+  return activeFeedSession
+}
+
+export const warmDepositMonthFeed = (signal: AbortSignal) => async (_: AppDispatch, getState: () => RootState) => {
+  if (mockOnly) return
+  try {
+    await depositMonthApi.depositMonths.getDepositMonthFeed({ feed_session: feedSession() }, requestParams(getState(), signal))
+  } catch {
+    // Opening the feed retries initialization and displays any request error.
+  }
+}
 
 export const getDepositMonthFeed = createAsyncThunk<{ item: DepositMonth; source: Source }, { id?: number; next?: boolean }, ThunkConfig>(
   'depositMonths/getDepositMonthFeed', async (query, { getState, signal, rejectWithValue, dispatch }) => {
@@ -82,7 +106,9 @@ export const getDepositMonthFeed = createAsyncThunk<{ item: DepositMonth; source
       return item ? { item, source: 'mock' } : rejectWithValue('Месяц не найден в демонстрационной коллекции.')
     }
     try {
-      const response = await depositMonthApi.depositMonths.getDepositMonthFeed(query, requestParams(state, signal))
+      const response = await depositMonthApi.depositMonths.getDepositMonthFeed(
+        { ...query, feed_session: feedSession() }, requestParams(state, signal),
+      )
       return { item: response.data, source: 'api' }
     } catch (error) {
       if (allowMockFallback && state.auth.isAuthenticated === 0 && serviceUnavailable(error)) {
@@ -142,17 +168,24 @@ export const setDepositMonthLike = createAsyncThunk<DtoLikeResponse, { id: numbe
 
 const depositMonthsSlice = createSlice({
   name: 'depositMonths', initialState,
-  reducers: { clearMutationError(state) { state.mutation.error = null } },
+  reducers: {
+    clearMutationError(state) { state.mutation.error = null },
+    setDepositMonthPage(state, action: PayloadAction<number>) {
+      state.list.page = action.payload
+    },
+  },
   extraReducers: builder => {
     builder
       .addCase(authActions.loggedIn, () => initialState)
       .addCase(authActions.loggedOut, () => initialState)
+      .addCase(filterActions.applyDays, state => { state.list.page = 1 })
       .addCase(getDepositMonths.pending, (state, action) => {
         state.list.status = 'pending'; state.list.error = null; state.list.requestId = action.meta.requestId
       })
       .addCase(getDepositMonths.fulfilled, (state, action) => {
         if (state.list.requestId !== action.meta.requestId) return
         Object.assign(state.list, action.payload, { status: 'succeeded' })
+        state.list.page = Math.min(state.list.page, Math.max(1, Math.ceil(state.list.total / depositMonthPageSize)))
       })
       .addCase(getDepositMonths.rejected, (state, action) => {
         if (state.list.requestId !== action.meta.requestId) return
@@ -200,6 +233,7 @@ const depositMonthsSlice = createSlice({
       .addCase(deleteDepositMonth.fulfilled, (state, action) => {
         if (state.mutation.requestId !== action.meta.requestId) return
         state.list.items = state.list.items.filter(month => month.id !== action.payload)
+        state.list.revision++
         if (state.feed.item?.id === action.payload) state.feed.item = null
         if (state.draft.value?.id === action.payload) state.draft.value = null
         state.mutation.status = 'succeeded'
@@ -220,5 +254,5 @@ const depositMonthsSlice = createSlice({
     }
   },
 })
-export const { clearMutationError } = depositMonthsSlice.actions
+export const { clearMutationError, setDepositMonthPage } = depositMonthsSlice.actions
 export default depositMonthsSlice.reducer

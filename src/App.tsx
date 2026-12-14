@@ -8,9 +8,14 @@ import { mediaUrl, staticMedia } from './api/media'
 import type { DtoDepositMonthResponse } from './api/generated/Api'
 import { authActions } from './state/authSlice'
 import { filterActions } from './state/filtersSlice'
-import { clearMutationError, createDepositMonthDraft, deleteDepositMonth, getDepositMonthDraft, getDepositMonthFeed, getDepositMonths, publishDepositMonthDraft, setDepositMonthLike, type DepositMonth } from './state/depositMonthsSlice'
+import {
+  clearMutationError, createDepositMonthDraft, deleteDepositMonth, depositMonthPageSize, getDepositMonthDraft,
+  getDepositMonthFeed, getDepositMonths, publishDepositMonthDraft, setDepositMonthLike, setDepositMonthPage,
+  warmDepositMonthFeed, type DepositMonth,
+} from './state/depositMonthsSlice'
 import { useAppDispatch, useAppSelector } from './state/hooks'
 import { selectBusy } from './state/store'
+import { DepositMonthPagination } from './components/DepositMonthPagination'
 
 const mockOnly = import.meta.env.MODE === 'pages'
 const defaultImage = staticMedia('/media/default.jpg')
@@ -114,7 +119,6 @@ function DaysFilter() {
   const search = (event: FormEvent) => {
     event.preventDefault()
     dispatch(filterActions.applyDays())
-    void dispatch(getDepositMonths())
   }
   return <Form className="deposit-month-filter" onSubmit={search}>
     <fieldset disabled={busy}>
@@ -155,11 +159,12 @@ function DepositMonthCard({ month }: { month: DepositMonth }) {
 function Tiles() {
   const dispatch = useAppDispatch()
   const list = useAppSelector(state => state.depositMonths.list)
+  const applied = useAppSelector(state => state.filters.applied)
   const authenticated = useAppSelector(state => state.auth.isAuthenticated === 1)
   useEffect(() => {
     const request = dispatch(getDepositMonths())
     return () => request.abort()
-  }, [dispatch, authenticated])
+  }, [dispatch, authenticated, applied, list.page, list.revision])
   return <main className="list-content">
     <h1 className="page-title">Расчётные месяцы</h1><DaysFilter />
     {list.source === 'mock' && !list.error && <MockNotice />}
@@ -168,6 +173,8 @@ function Tiles() {
       {list.items.map(month => <DepositMonthCard key={month.id} month={month} />)}
       {!list.items.length && list.status === 'succeeded' && <p className="empty-result">Месяцы в выбранном диапазоне не найдены.</p>}
     </div>}
+    {!list.error && <DepositMonthPagination page={list.page} totalPages={Math.ceil(list.total / depositMonthPageSize)}
+      onChange={page => dispatch(setDepositMonthPage(page))} />}
   </main>
 }
 
@@ -297,6 +304,11 @@ export default function App() {
   const busy = useAppSelector(selectBusy)
   const content = useRef<HTMLDivElement>(null)
   useEffect(() => { content.current?.toggleAttribute('inert', busy) }, [busy])
+  useEffect(() => {
+    const controller = new AbortController()
+    void dispatch(warmDepositMonthFeed(controller.signal))
+    return () => controller.abort()
+  }, [dispatch, isAuthenticated])
 
   const logout = async () => {
     dispatch(authActions.authStarted())

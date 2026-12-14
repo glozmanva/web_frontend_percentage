@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { generateApi } from 'swagger-typescript-api'
 
-// The unchanged documentation file comes from LR4. LR6 generates only services.
+// Generate only the deposit month operations from the backend's Swagger contract.
 const swagger = JSON.parse(await readFile(resolve('openapi/swagger.json'), 'utf8'))
 const paths = Object.fromEntries(Object.entries(swagger.paths).filter(([path]) => path.startsWith('/deposit-months')))
 const operations = Object.values(paths).flatMap(item => Object.entries(item)

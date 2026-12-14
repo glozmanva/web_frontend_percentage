@@ -566,3 +566,46 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .loading-spinner { width: 38px; height: 38px; border: 3px solid #ffffff30; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .loading-spinner { animation-duration: 2s; } }
+.deposit-month-pagination .pagination {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+}
+
+.deposit-month-pagination .page-link {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 6px;
+  border: 1px solid #494850;
+  border-radius: 9px;
+  background: #2e2d32;
+  color: #fff;
+  text-decoration: none;
+}
+
+.deposit-month-pagination .page-link:focus-visible {
+  outline: 2px solid #b1aaff;
+  outline-offset: 2px;
+}
+
+.deposit-month-pagination .active .page-link {
+  border-color: #b1aaff;
+  background: #b1aaff;
+  color: #17151e;
+}
+
+.deposit-month-pagination .disabled .page-link { opacity: 0.45; }
+
+.deposit-month-pagination .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
