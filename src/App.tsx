@@ -145,7 +145,7 @@ function DepositMonthCard({ month }: { month: DepositMonth }) {
       <img className="deposit-month-card-image" src={mediaUrl(month.image_url) || defaultImage} alt={month.name} onError={event => fallback(event.currentTarget, defaultImage)} />
       <div className="deposit-month-card-info">
         <div className="deposit-month-card-main-row">
-          <div className="deposit-month-card-text"><span className="deposit-month-card-number">{month.month_number ?? '—'}</span><h2>{month.name}</h2></div>
+          <div className="deposit-month-card-text"><span className="deposit-month-card-number">{month.month_number ?? '—'}</span><h2 className={/ · \d{6,}$/.test(month.name) ? 'numbered-month-title' : undefined}>{month.name}</h2></div>
           <div className="deposit-month-card-like"><span className={'deposit-month-card-heart' + (month.is_liked === 1 ? ' liked' : '')}>{month.is_liked === 1 ? '♥' : '♡'}</span><span className="deposit-month-card-like-count">{month.likes_count}</span></div>
         </div>
         <span className="deposit-month-card-days">{month.days_count ?? '—'} {dayLabel(month.days_count)}</span>

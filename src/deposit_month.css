@@ -475,6 +475,12 @@ a {
     white-space: nowrap;
 }
 
+.deposit-month-card-info h2.numbered-month-title {
+    white-space: normal;
+    text-wrap: balance;
+    font-size: 15px;
+}
+
 .deposit-month-card-like {
     position: static;
     flex-shrink: 0;
